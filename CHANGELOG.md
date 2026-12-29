@@ -2,6 +2,45 @@
 
 <!-- version list -->
 
+## v1.11.0 (2026-12-29)
+
+### Continuous Integration
+
+- Bump amannn/action-semantic-pull-request from 6.1.1 to 6.1.2
+  ([#306](https://github.com/peak-solution/odsbox/pull/306),
+  [`c9b6661`](https://github.com/peak-solution/odsbox/commit/c9b666168b548e2b3cd2b32efb3360497825423a))
+
+- Bump amannn/action-semantic-pull-request from 6.1.2 to 6.1.3
+  ([#307](https://github.com/peak-solution/odsbox/pull/307),
+  [`8258d19`](https://github.com/peak-solution/odsbox/commit/8258d19e317320774690e54acc836768006478cb))
+
+- Bump amannn/action-semantic-pull-request from 6.1.3 to 6.1.4
+  ([#310](https://github.com/peak-solution/odsbox/pull/310),
+  [`73fb2e4`](https://github.com/peak-solution/odsbox/commit/73fb2e4ef57180533f8824d5c023dcf16a1b1b7e))
+
+- Bump astral-sh/setup-uv from 10.3.0 to 10.3.2
+  ([#302](https://github.com/peak-solution/odsbox/pull/302),
+  [`be14648`](https://github.com/peak-solution/odsbox/commit/be1464842c4671cdc63db65bce12228a3f2d21ce))
+
+- Bump astral-sh/setup-uv from 10.3.2 to 10.3.3
+  ([#304](https://github.com/peak-solution/odsbox/pull/304),
+  [`c976086`](https://github.com/peak-solution/odsbox/commit/c9760867f9d0728bd945970d6b4b1e35c2a91bfb))
+
+- Bump astral-sh/setup-uv from 10.3.3 to 10.4.0
+  ([#308](https://github.com/peak-solution/odsbox/pull/308),
+  [`5cec176`](https://github.com/peak-solution/odsbox/commit/5cec17692f292b31d013f2b6bfe01b908f5751d3))
+
+- Bump astral-sh/setup-uv from 10.4.0 to 10.4.2
+  ([#312](https://github.com/peak-solution/odsbox/pull/312),
+  [`e7694fb`](https://github.com/peak-solution/odsbox/commit/e7694fba8971407b8481d1b1de4344f327c48351))
+
+### Features
+
+- #313 Bulk reads treat values as invalid when any selected flag bit is set.
+  ([#314](https://github.com/peak-solution/odsbox/pull/314),
+  [`27aa5cf`](https://github.com/peak-solution/odsbox/commit/27aa5cf965e6e2e97ad25dcc00d0bcf384fc8d26))
+
+
 ## v1.10.1 (2026-10-19)
 
 ### Bug Fixes
