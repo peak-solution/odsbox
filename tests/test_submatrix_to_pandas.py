@@ -16,8 +16,8 @@ Test map
     - test_passes_set_independent_as_index_false_to_bulk_reader
         Verifies the wrapper correctly forwards `set_independent_as_index=False`
         to `BulkReader.data_read`.
-    - test_passes_valid_flag_to_bulk_reader
-        Verifies the wrapper correctly forwards `valid_flag` to `BulkReader.data_read`.
+    - test_passes_use_flags_to_bulk_reader
+        Verifies the wrapper correctly forwards `use_flags` to `BulkReader.data_read`.
     - test_can_opt_in_to_set_independent_as_index
         Verifies that passing `set_independent_as_index=True` promotes the
         independent column to the index (opt-in path).
@@ -44,6 +44,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
 
 from odsbox.bulk_reader import BulkReader
 from odsbox.submatrix_to_pandas import submatrix_to_pandas
@@ -124,25 +125,59 @@ class TestSubmatrixToPandasDefaultBehavior:
             submatrix_iid=42,
             date_as_timestamp=False,
             set_independent_as_index=False,
-            valid_flag=None,
+            use_flags=None,
         )
 
-    def test_passes_valid_flag_to_bulk_reader(self):
-        """`submatrix_to_pandas` must forward `valid_flag` to `BulkReader.data_read`."""
+    def test_passes_use_flags_to_bulk_reader(self):
+        """`submatrix_to_pandas` must forward `use_flags` to `BulkReader.data_read`."""
         con_i = MagicMock()
 
         with patch("odsbox.submatrix_to_pandas.BulkReader") as MockBulkReader:
             mock_br = MockBulkReader.return_value
             mock_br.data_read.return_value = pd.DataFrame({"time": [0], "speed": [10]})
 
-            submatrix_to_pandas(con_i, submatrix_iid=42, valid_flag=1)
+            submatrix_to_pandas(con_i, submatrix_iid=42, use_flags=1)
 
         mock_br.data_read.assert_called_once_with(
             submatrix_iid=42,
             date_as_timestamp=False,
             set_independent_as_index=False,
-            valid_flag=1,
+            use_flags=1,
         )
+
+    @pytest.mark.parametrize("legacy_flag", [True, False, 0, 1, 15])
+    def test_rejects_legacy_valid_flag_before_creating_reader(self, legacy_flag):
+        with patch("odsbox.submatrix_to_pandas.BulkReader") as mock_reader:
+            with pytest.raises(TypeError, match="valid_flag.*use_flags"):
+                submatrix_to_pandas(MagicMock(), 42, valid_flag=legacy_flag, use_flags=15)
+
+        mock_reader.assert_not_called()
+
+    def test_explicit_none_legacy_flag_allows_corrected_mask(self):
+        with patch("odsbox.submatrix_to_pandas.BulkReader") as mock_reader:
+            submatrix_to_pandas(MagicMock(), 42, valid_flag=None, use_flags=15)
+
+        assert mock_reader.return_value.data_read.call_args.kwargs["use_flags"] == 15
+
+    @pytest.mark.parametrize(
+        ("use_flags", "expected_values", "load_flags"),
+        [
+            (True, [pd.NA, 20, 30], True),
+            (False, [10, 20, 30], False),
+            (None, [10, 20, 30], False),
+            (0, [10, 20, 30], False),
+        ],
+    )
+    def test_use_flags_filters_values_through_wrapper(self, use_flags, expected_values, load_flags):
+        br = _make_bulk_reader_with_query(
+            pd.DataFrame([{"name": "signal", "values": [10, 20, 30], "flags": [0, 1, 15], "independent": False}])
+        )
+
+        with patch("odsbox.submatrix_to_pandas.BulkReader", return_value=br):
+            result = submatrix_to_pandas(MagicMock(), 42, use_flags=use_flags)
+
+        assert result["signal"].tolist() == expected_values
+        assert br.query.call_args.kwargs["load_flags"] is load_flags
 
     def test_can_opt_in_to_set_independent_as_index(self):
         """
