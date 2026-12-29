@@ -123,7 +123,7 @@ def test_bulk_reader_query_load_flags() -> None:
 
 
 @pytest.mark.integration
-def test_bulk_reader_data_read_valid_flag() -> None:
+def test_bulk_reader_data_read_use_flags() -> None:
     with __create_con_i() as con_i:
         sm_s = con_i.query_data(
             {
@@ -146,7 +146,7 @@ def test_bulk_reader_data_read_valid_flag() -> None:
             assert "flags" in flagged.columns
 
             df_filtered = con_i.bulk.data_read(
-                submatrix_id, ["Time", "Coolant"], set_independent_as_index=False, valid_flag=True
+                submatrix_id, ["Time", "Coolant"], set_independent_as_index=False, use_flags=True
             )
 
             assert list(df_filtered.columns) == list(df_plain.columns)
@@ -158,7 +158,7 @@ def test_bulk_reader_data_read_valid_flag() -> None:
                     # sequence representations; a constant sample set applies to every row
                     assert len(np.unique(flags)) == 1
                     flags = np.full(len(df_plain[name]), flags[0])
-                invalid_mask = (flags & 15) != 0
+                invalid_mask = (flags & 15) == 0
                 if invalid_mask.any():
                     assert df_filtered[name].isna().tolist() == invalid_mask.tolist()
                     assert df_filtered[name][~invalid_mask].tolist() == df_plain[name][~invalid_mask].tolist()
@@ -167,7 +167,7 @@ def test_bulk_reader_data_read_valid_flag() -> None:
 
 
 @pytest.mark.integration
-def test_bulk_reader_valuematrix_read_valid_flag() -> None:
+def test_bulk_reader_valuematrix_read_use_flags() -> None:
     with __create_con_i() as con_i:
         sm_s = con_i.query_data(
             {
@@ -182,16 +182,16 @@ def test_bulk_reader_valuematrix_read_valid_flag() -> None:
             submatrix_id = int(sm_s.iloc[0, 0])
 
             # data_read()'s masking is already verified independently above; use it as the
-            # reference to confirm valuematrix_read() applies the same masking for valid_flag.
+            # reference to confirm valuematrix_read() applies the same masking for use_flags.
             df_data_read = con_i.bulk.data_read(
-                submatrix_id, ["Time", "Coolant"], set_independent_as_index=False, valid_flag=True
+                submatrix_id, ["Time", "Coolant"], set_independent_as_index=False, use_flags=True
             )
-            df_valuematrix = con_i.bulk.valuematrix_read(submatrix_id, ["Time", "Coolant"], valid_flag=True)
+            df_valuematrix = con_i.bulk.valuematrix_read(submatrix_id, ["Time", "Coolant"], use_flags=True)
 
             pd.testing.assert_frame_equal(df_data_read, df_valuematrix)
             assert df_valuematrix.attrs["unit_names"] == df_data_read.attrs["unit_names"]
 
-            # plain read (no valid_flag) must still work and keep the same columns
+            # plain read (no use_flags) must still work and keep the same columns
             df_plain = con_i.bulk.valuematrix_read(submatrix_id, ["Time", "Coolant"])
             assert list(df_plain.columns) == list(df_valuematrix.columns)
 
