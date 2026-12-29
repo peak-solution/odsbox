@@ -57,6 +57,7 @@ Requests use the custom content type `application/x-asamods+protobuf` to indicat
 ## Installation
 
 *ODSBox* is available on PyPI and GitHub.
+It requires Python 3.11 or newer. Python 3.15 and newer require pandas 3.0.6 or newer.
 
 |               |                                                                                      |
 | :------------ | :----------------------------------------------------------------------------------- |

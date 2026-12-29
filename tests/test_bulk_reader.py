@@ -790,10 +790,10 @@ def test_valuematrix_read_raise_on_partial_result_propagates(monkeypatch):
         br.valuematrix_read(1, raise_on_partial_result=True)
 
 
-# --- Tests for valid_flag parameter of valuematrix_read() ---
+# --- Tests for use_flags parameter of valuematrix_read() ---
 
 
-class _FakeMCForValuematrixValidFlag:
+class _FakeMCForValuematrixValidityMask:
     """Stand-in for mc used by valuematrix_read(), records attribute_no_throw() calls."""
 
     def __init__(self, flags_attribute_exists: bool = True) -> None:
@@ -811,12 +811,12 @@ class _FakeMCForValuematrixValidFlag:
         return object() if self.__flags_attribute_exists else None
 
 
-def _make_valuematrix_read_valid_flag_fake(flags_attribute_exists: bool = True):
+def _make_valuematrix_read_use_flags_fake(flags_attribute_exists: bool = True):
     """Build a minimal FakeConI whose mc records attribute_no_throw() calls."""
 
     class FakeConI:
         def __init__(self):
-            self.mc = _FakeMCForValuematrixValidFlag(flags_attribute_exists)
+            self.mc = _FakeMCForValuematrixValidityMask(flags_attribute_exists)
 
         def valuematrix_read(self, vmreq):
             return object()  # ignored by monkeypatched to_pandas
@@ -824,8 +824,19 @@ def _make_valuematrix_read_valid_flag_fake(flags_attribute_exists: bool = True):
     return FakeConI()
 
 
-def test_valuematrix_read_valid_flag_none_default_does_not_request_flags(monkeypatch) -> None:
-    """valid_flag defaults to None: 'flags' is neither requested nor even checked for existence."""
+@pytest.mark.parametrize("method_name", ["data_read", "valuematrix_read"])
+@pytest.mark.parametrize("legacy_flag", [True, False, 0, 1, 15])
+@pytest.mark.parametrize("with_new_mask", [False, True])
+def test_bulk_read_rejects_legacy_valid_flag_before_server_access(method_name, legacy_flag, with_new_mask):
+    br = BulkReader(None)  # type: ignore[arg-type]
+    kwargs = {"use_flags": 15} if with_new_mask else {}
+
+    with pytest.raises(TypeError, match="valid_flag.*use_flags"):
+        getattr(br, method_name)(1, valid_flag=legacy_flag, **kwargs)
+
+
+def test_valuematrix_read_use_flags_none_default_does_not_request_flags(monkeypatch) -> None:
+    """use_flags defaults to None: 'flags' is neither requested nor even checked for existence."""
 
     def fake_to_pandas(dms, **kwargs):
         return pd.DataFrame({"name": ["Time", "Signal"], "values": [[0, 1, 2], [10, 20, 30]]})
@@ -833,49 +844,49 @@ def test_valuematrix_read_valid_flag_none_default_does_not_request_flags(monkeyp
     monkeypatch.setattr("odsbox.bulk_reader.to_pandas", fake_to_pandas)
     monkeypatch.setattr("odsbox.bulk_reader.extract_column_unit_ids", lambda dms: [])
 
-    fake = _make_valuematrix_read_valid_flag_fake()
+    fake = _make_valuematrix_read_use_flags_fake()
     br = BulkReader(fake)  # type: ignore[arg-type]
     br._unit_name_lookup_cache = {}
 
-    df = br.valuematrix_read(1)
+    df = br.valuematrix_read(1, valid_flag=None)
 
-    # attribute_no_throw is short-circuited away when valid_flag is None
+    # attribute_no_throw is short-circuited away when use_flags is None
     assert fake.mc.attribute_no_throw_calls == []
     assert list(df.columns) == ["Time", "Signal"]
 
 
-def test_valuematrix_read_valid_flag_true_requests_flags_and_masks_default_bitmask(monkeypatch) -> None:
-    """valid_flag=True requests 'flags' and masks values using the default bitmask (15)."""
+def test_valuematrix_read_use_flags_true_requests_flags_and_masks_default_bitmask(monkeypatch) -> None:
+    """use_flags=True requests 'flags' and masks values using the default bitmask (15)."""
 
     def fake_to_pandas(dms, **kwargs):
         return pd.DataFrame(
             {
                 "name": ["Time", "Signal"],
                 "values": [[0, 1, 2, 3], [10, 20, 30, 40]],
-                "flags": [[0, 0, 0, 0], [0, 1, 0, 8]],
+                "flags": [[15, 15, 15, 15], [0, 1, 0, 8]],
             }
         )
 
     monkeypatch.setattr("odsbox.bulk_reader.to_pandas", fake_to_pandas)
     monkeypatch.setattr("odsbox.bulk_reader.extract_column_unit_ids", lambda dms: [])
 
-    fake = _make_valuematrix_read_valid_flag_fake(flags_attribute_exists=True)
+    fake = _make_valuematrix_read_use_flags_fake(flags_attribute_exists=True)
     br = BulkReader(fake)  # type: ignore[arg-type]
     br._unit_name_lookup_cache = {}
 
-    df = br.valuematrix_read(1, valid_flag=True)
+    df = br.valuematrix_read(1, use_flags=True)
 
     assert fake.mc.attribute_no_throw_calls == [("AoLocalColumn", "flags")]
     assert "flags" not in df.columns
     assert str(df["Signal"].dtype) == "Int64"
-    assert df["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert df["Signal"].tolist() == [pd.NA, 20, pd.NA, 40]
     # column without any invalid flags keeps its original (non-nullable) dtype
     assert str(df["Time"].dtype) == "int64"
     assert df["Time"].tolist() == [0, 1, 2, 3]
 
 
-def test_valuematrix_read_valid_flag_custom_bitmask_masks_only_matching_bits(monkeypatch) -> None:
-    """A custom integer valid_flag only masks values whose flags match that specific bitmask."""
+def test_valuematrix_read_use_flags_custom_bitmask_masks_nonmatching_bits(monkeypatch) -> None:
+    """A custom integer use_flags retains values whose flags match that bitmask."""
 
     def fake_to_pandas(dms, **kwargs):
         return pd.DataFrame({"name": ["Signal"], "values": [[10, 20, 30, 40]], "flags": [[0, 1, 2, 3]]})
@@ -883,18 +894,34 @@ def test_valuematrix_read_valid_flag_custom_bitmask_masks_only_matching_bits(mon
     monkeypatch.setattr("odsbox.bulk_reader.to_pandas", fake_to_pandas)
     monkeypatch.setattr("odsbox.bulk_reader.extract_column_unit_ids", lambda dms: [])
 
-    fake = _make_valuematrix_read_valid_flag_fake(flags_attribute_exists=True)
+    fake = _make_valuematrix_read_use_flags_fake(flags_attribute_exists=True)
     br = BulkReader(fake)  # type: ignore[arg-type]
     br._unit_name_lookup_cache = {}
 
-    df = br.valuematrix_read(1, valid_flag=1)
+    df = br.valuematrix_read(1, use_flags=1)
 
-    # flag=2 does not have bit 0 set, so it stays valid even though bitmask 15 would mask it
-    assert df["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert df["Signal"].tolist() == [pd.NA, 20, pd.NA, 40]
 
 
-def test_valuematrix_read_valid_flag_true_but_attribute_missing_is_ignored(monkeypatch) -> None:
-    """valid_flag=True is silently ignored when AoLocalColumn has no 'flags' base attribute."""
+def test_valuematrix_read_zero_integer_mask_keeps_values(monkeypatch) -> None:
+    def fake_to_pandas(dms, **kwargs):
+        return pd.DataFrame({"name": ["Signal"], "values": [[10, 20]]})
+
+    monkeypatch.setattr("odsbox.bulk_reader.to_pandas", fake_to_pandas)
+    monkeypatch.setattr("odsbox.bulk_reader.extract_column_unit_ids", lambda dms: [])
+    fake = _make_valuematrix_read_use_flags_fake()
+    br = BulkReader(fake)  # type: ignore[arg-type]
+    br._unit_name_lookup_cache = {}
+
+    df = br.valuematrix_read(1, use_flags=0)
+
+    assert fake.mc.attribute_no_throw_calls == []
+    assert df["Signal"].tolist() == [10, 20]
+    assert str(df["Signal"].dtype) == "int64"
+
+
+def test_valuematrix_read_use_flags_true_but_attribute_missing_is_ignored(monkeypatch) -> None:
+    """use_flags=True is silently ignored when AoLocalColumn has no 'flags' base attribute."""
 
     def fake_to_pandas(dms, **kwargs):
         return pd.DataFrame({"name": ["Signal"], "values": [[10, 20, 30]]})
@@ -902,11 +929,11 @@ def test_valuematrix_read_valid_flag_true_but_attribute_missing_is_ignored(monke
     monkeypatch.setattr("odsbox.bulk_reader.to_pandas", fake_to_pandas)
     monkeypatch.setattr("odsbox.bulk_reader.extract_column_unit_ids", lambda dms: [])
 
-    fake = _make_valuematrix_read_valid_flag_fake(flags_attribute_exists=False)
+    fake = _make_valuematrix_read_use_flags_fake(flags_attribute_exists=False)
     br = BulkReader(fake)  # type: ignore[arg-type]
     br._unit_name_lookup_cache = {}
 
-    df = br.valuematrix_read(1, valid_flag=True)
+    df = br.valuematrix_read(1, use_flags=True)
 
     assert fake.mc.attribute_no_throw_calls == [("AoLocalColumn", "flags")]
     assert "flags" not in df.columns
@@ -914,23 +941,24 @@ def test_valuematrix_read_valid_flag_true_but_attribute_missing_is_ignored(monke
     assert df["Signal"].tolist() == [10, 20, 30]
 
 
-def test_valuematrix_read_valid_flag_false_also_masks_with_default_bitmask(monkeypatch) -> None:
-    """valid_flag=False is documented to behave like True/None: it still requests and masks with bitmask 15."""
+def test_valuematrix_read_use_flags_false_does_not_request_flags(monkeypatch) -> None:
+    """use_flags=False leaves values unchanged without requesting flags."""
 
     def fake_to_pandas(dms, **kwargs):
-        return pd.DataFrame({"name": ["Signal"], "values": [[10, 20, 30, 40]], "flags": [[0, 1, 0, 8]]})
+        return pd.DataFrame({"name": ["Signal"], "values": [[10, 20, 30, 40]]})
 
     monkeypatch.setattr("odsbox.bulk_reader.to_pandas", fake_to_pandas)
     monkeypatch.setattr("odsbox.bulk_reader.extract_column_unit_ids", lambda dms: [])
 
-    fake = _make_valuematrix_read_valid_flag_fake(flags_attribute_exists=True)
+    fake = _make_valuematrix_read_use_flags_fake(flags_attribute_exists=True)
     br = BulkReader(fake)  # type: ignore[arg-type]
     br._unit_name_lookup_cache = {}
 
-    df = br.valuematrix_read(1, valid_flag=False)
+    df = br.valuematrix_read(1, use_flags=False)
 
-    assert fake.mc.attribute_no_throw_calls == [("AoLocalColumn", "flags")]
-    assert df["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert fake.mc.attribute_no_throw_calls == []
+    assert df["Signal"].tolist() == [10, 20, 30, 40]
+    assert str(df["Signal"].dtype) == "int64"
 
 
 # --- Tests for load_flags parameter of query() ---
@@ -1061,45 +1089,29 @@ def test_query_load_flags_merges_with_metadata_preserving_order(monkeypatch) -> 
     assert list(merged["flags"]) == [[1, 0], [0, 1]]
 
 
-def test_create_dataframe_from_localcolumns_valid_flag_false_uses_default_mask() -> None:
+@pytest.mark.parametrize("use_flags", [False, None, 0])
+def test_create_dataframe_from_localcolumns_disabled_mask_ignores_flags(use_flags) -> None:
     localcolumn_df = pd.DataFrame(
         [
             {
                 "name": "Signal",
                 "values": [10, 20, 30, 40],
-                "flags": [0, 1, 0, 8],
+                "flags": [0, 1],
             }
         ]
     )
 
-    rv = BulkReader._create_dataframe_from_localcolumns(False, localcolumn_df)
+    rv = BulkReader._create_dataframe_from_localcolumns(use_flags, localcolumn_df)
 
-    assert str(rv["Signal"].dtype) == "Int64"
-    assert rv["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
-
-
-def test_create_dataframe_from_localcolumns_valid_flag_none_uses_default_mask() -> None:
-    localcolumn_df = pd.DataFrame(
-        [
-            {
-                "name": "Signal",
-                "values": [1, 2, 3],
-                "flags": [0, 15, 0],
-            }
-        ]
-    )
-
-    rv = BulkReader._create_dataframe_from_localcolumns(None, localcolumn_df)
-
-    assert str(rv["Signal"].dtype) == "Int64"
-    assert rv["Signal"].tolist() == [1, pd.NA, 3]
+    assert str(rv["Signal"].dtype) == "int64"
+    assert rv["Signal"].tolist() == [10, 20, 30, 40]
 
 
-# --- Tests for valid_flag parameter of data_read() ---
+# --- Tests for use_flags parameter of data_read() ---
 
 
-def test_data_read_valid_flag_none_default_does_not_request_flags():
-    """valid_flag defaults to None: query() is called with load_flags=False and no masking occurs."""
+def test_data_read_use_flags_none_default_does_not_request_flags():
+    """use_flags defaults to None: query() is called with load_flags=False and no masking occurs."""
     from odsbox.bulk_reader import BulkReader as BR
 
     br = BR(None)  # type: ignore[arg-type]
@@ -1118,15 +1130,15 @@ def test_data_read_valid_flag_none_default_does_not_request_flags():
 
     br.query = fake_query
 
-    df = br.data_read(submatrix_iid=1, set_independent_as_index=False)
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, valid_flag=None)
 
     assert captured_kwargs["load_flags"] is False
     assert df["val"].tolist() == [10, 11, 12]
     assert str(df["val"].dtype) == "int64"
 
 
-def test_data_read_valid_flag_true_requests_flags_and_masks_default_bitmask():
-    """valid_flag=True requests flags from query() and masks values using the default bitmask (15)."""
+def test_data_read_use_flags_true_requests_flags_and_masks_default_bitmask():
+    """use_flags=True requests flags from query() and masks values using the default bitmask (15)."""
     from odsbox.bulk_reader import BulkReader as BR
 
     br = BR(None)  # type: ignore[arg-type]
@@ -1134,7 +1146,7 @@ def test_data_read_valid_flag_true_requests_flags_and_masks_default_bitmask():
 
     qdf = pd.DataFrame(
         [
-            {"name": "time", "values": [0, 1, 2, 3], "independent": True, "flags": [0, 0, 0, 0]},
+            {"name": "time", "values": [0, 1, 2, 3], "independent": True, "flags": [15, 15, 15, 15]},
             {"name": "val", "values": [10, 20, 30, 40], "independent": False, "flags": [0, 1, 0, 8]},
         ]
     )
@@ -1145,18 +1157,18 @@ def test_data_read_valid_flag_true_requests_flags_and_masks_default_bitmask():
 
     br.query = fake_query
 
-    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, valid_flag=True)
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, use_flags=True)
 
     assert captured_kwargs["load_flags"] is True
     assert str(df["val"].dtype) == "Int64"
-    assert df["val"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert df["val"].tolist() == [pd.NA, 20, pd.NA, 40]
     # column without any invalid flags keeps its original (non-nullable) dtype
     assert str(df["time"].dtype) == "int64"
     assert df["time"].tolist() == [0, 1, 2, 3]
 
 
-def test_data_read_valid_flag_custom_bitmask_masks_only_matching_bits():
-    """A custom integer valid_flag only masks values whose flags match that specific bitmask."""
+def test_data_read_use_flags_custom_bitmask_masks_nonmatching_bits():
+    """A custom integer use_flags retains values whose flags match that bitmask."""
     from odsbox.bulk_reader import BulkReader as BR
 
     br = BR(None)  # type: ignore[arg-type]
@@ -1169,14 +1181,31 @@ def test_data_read_valid_flag_custom_bitmask_masks_only_matching_bits():
 
     br.query = lambda *args, **kwargs: qdf
 
-    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, valid_flag=1)
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, use_flags=1)
 
-    # flag=2 does not have bit 0 set, so it stays valid even though bitmask 15 would mask it
-    assert df["val"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert df["val"].tolist() == [pd.NA, 20, pd.NA, 40]
 
 
-def test_data_read_valid_flag_false_also_requests_and_masks_with_default_bitmask():
-    """valid_flag=False is documented to behave like True/None: it still requests and masks with bitmask 15."""
+def test_data_read_zero_integer_mask_keeps_values():
+    br = BulkReader(None)  # type: ignore[arg-type]
+    captured_kwargs: dict = {}
+    qdf = pd.DataFrame([{"name": "val", "values": [10, 20], "independent": False, "flags": [0, 15]}])
+
+    def fake_query(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return qdf
+
+    br.query = fake_query
+
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, use_flags=0)
+
+    assert captured_kwargs["load_flags"] is False
+    assert df["val"].tolist() == [10, 20]
+    assert str(df["val"].dtype) == "int64"
+
+
+def test_data_read_use_flags_false_does_not_request_flags():
+    """use_flags=False leaves values unchanged without requesting flags."""
     from odsbox.bulk_reader import BulkReader as BR
 
     br = BR(None)  # type: ignore[arg-type]
@@ -1194,15 +1223,15 @@ def test_data_read_valid_flag_false_also_requests_and_masks_with_default_bitmask
 
     br.query = fake_query
 
-    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, valid_flag=False)
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, use_flags=False)
 
-    # False is not None, so flags are still requested from query()
-    assert captured_kwargs["load_flags"] is True
-    assert df["val"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert captured_kwargs["load_flags"] is False
+    assert df["val"].tolist() == [10, 20, 30, 40]
+    assert str(df["val"].dtype) == "int64"
 
 
-def test_data_read_valid_flag_preserves_unit_names_and_partial_result_attrs():
-    """valid_flag masking must not interfere with existing unit_names/partial_result propagation."""
+def test_data_read_use_flags_preserves_unit_names_and_partial_result_attrs():
+    """use_flags masking must not interfere with existing unit_names/partial_result propagation."""
     from odsbox.bulk_reader import BulkReader as BR
 
     br = BR(None)  # type: ignore[arg-type]
@@ -1217,40 +1246,40 @@ def test_data_read_valid_flag_preserves_unit_names_and_partial_result_attrs():
 
     br.query = lambda *args, **kwargs: qdf
 
-    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, valid_flag=True)
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=False, use_flags=True)
 
     assert df.attrs["unit_names"] == {"val": "N"}
     assert df.attrs["partial_result"] is True
-    assert df["val"].tolist() == [10, pd.NA, 30]
+    assert df["val"].tolist() == [pd.NA, 20, pd.NA]
 
 
-def test_data_read_valid_flag_with_independent_index_set():
-    """valid_flag composes correctly with set_independent_as_index=True."""
+def test_data_read_use_flags_with_independent_index_set():
+    """use_flags composes correctly with set_independent_as_index=True."""
     from odsbox.bulk_reader import BulkReader as BR
 
     br = BR(None)  # type: ignore[arg-type]
 
     qdf = pd.DataFrame(
         [
-            {"name": "time", "values": [0, 1, 2], "independent": True, "flags": [0, 0, 0]},
+            {"name": "time", "values": [0, 1, 2], "independent": True, "flags": [15, 15, 15]},
             {"name": "val", "values": [10, 20, 30], "independent": False, "flags": [0, 1, 0]},
         ]
     )
 
     br.query = lambda *args, **kwargs: qdf
 
-    df = br.data_read(submatrix_iid=1, set_independent_as_index=True, valid_flag=True)
+    df = br.data_read(submatrix_iid=1, set_independent_as_index=True, use_flags=True)
 
     assert df.index.tolist() == [0, 1, 2]
     assert list(df.columns) == ["val"]
-    assert df["val"].tolist() == [10, pd.NA, 30]
+    assert df["val"].tolist() == [pd.NA, 20, pd.NA]
 
 
 # --- Additional tests for _create_dataframe_from_localcolumns (static method) ---
 
 
 def test_create_dataframe_from_localcolumns_without_flags_column_returns_values_unchanged():
-    """When 'flags' is not part of the metadata, values are used verbatim regardless of valid_flag."""
+    """When 'flags' is not part of the metadata, values are used verbatim regardless of use_flags."""
     localcolumn_df = pd.DataFrame(
         [
             {"name": "Time", "values": [0, 1, 2]},
@@ -1267,7 +1296,7 @@ def test_create_dataframe_from_localcolumns_without_flags_column_returns_values_
 
 
 def test_create_dataframe_from_localcolumns_custom_int_bitmask():
-    """A custom integer bitmask only masks values whose flags match that specific mask."""
+    """A custom integer bitmask retains values whose flags match that mask."""
     localcolumn_df = pd.DataFrame(
         [
             {
@@ -1280,12 +1309,41 @@ def test_create_dataframe_from_localcolumns_custom_int_bitmask():
 
     rv = BulkReader._create_dataframe_from_localcolumns(1, localcolumn_df)
 
-    # flag=2 does not have bit 0 set, so it stays valid even though bitmask 15 would mask it
-    assert rv["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert rv["Signal"].tolist() == [pd.NA, 20, pd.NA, 40]
 
 
-def test_create_dataframe_from_localcolumns_valid_flag_true_matches_default_mask():
-    """valid_flag=True behaves identically to False/None: all map to the default bitmask 15."""
+def test_create_dataframe_from_localcolumns_valid_and_invalid_flags() -> None:
+    local_columns = pd.DataFrame([{"name": "Signal", "values": [10, 20, 30, 40], "flags": [0x0, 0x1, 0xF, 0x10]}])
+
+    result = BulkReader._create_dataframe_from_localcolumns(True, local_columns)
+
+    assert result["Signal"].isna().tolist() == [True, False, False, True]
+
+
+@pytest.mark.parametrize(
+    ("use_flags", "expected_missing"),
+    [
+        (True, [True, False, False, True]),
+        (False, [False, False, False, False]),
+        (None, [False, False, False, False]),
+        (0, [False, False, False, False]),
+        (1, [True, False, False, True]),
+        (16, [True, True, True, False]),
+    ],
+)
+def test_create_dataframe_from_localcolumns_validity_bits(use_flags, expected_missing):
+    localcolumn_df = pd.DataFrame([{"name": "Signal", "values": [10, 20, 30, 40], "flags": [0x0, 0x1, 0xF, 0x10]}])
+
+    rv = BulkReader._create_dataframe_from_localcolumns(use_flags, localcolumn_df)
+
+    assert rv["Signal"].isna().tolist() == expected_missing
+    assert rv["Signal"][~rv["Signal"].isna()].tolist() == [
+        value for value, missing in zip([10, 20, 30, 40], expected_missing) if not missing
+    ]
+
+
+def test_create_dataframe_from_localcolumns_use_flags_true_matches_default_mask():
+    """use_flags=True filters with the default bitmask 15."""
     localcolumn_df = pd.DataFrame(
         [
             {
@@ -1299,17 +1357,17 @@ def test_create_dataframe_from_localcolumns_valid_flag_true_matches_default_mask
     rv = BulkReader._create_dataframe_from_localcolumns(True, localcolumn_df)
 
     assert str(rv["Signal"].dtype) == "Int64"
-    assert rv["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert rv["Signal"].tolist() == [pd.NA, 20, pd.NA, 40]
 
 
 def test_create_dataframe_from_localcolumns_no_invalid_flags_keeps_original_dtype():
-    """When no flag matches the bitmask, values keep their original (non-nullable) dtype."""
+    """When every flag matches the bitmask, values keep their original (non-nullable) dtype."""
     localcolumn_df = pd.DataFrame(
         [
             {
                 "name": "Signal",
                 "values": [10, 20, 30],
-                "flags": [0, 0, 0],
+                "flags": [1, 15, 8],
             }
         ]
     )
@@ -1344,7 +1402,7 @@ def test_create_dataframe_from_localcolumns_float_values_use_nan_for_masked():
             {
                 "name": "Signal",
                 "values": np.array([1.5, 2.5, 3.5], dtype=float),
-                "flags": [0, 1, 0],
+                "flags": [1, 0, 1],
             }
         ]
     )
@@ -1364,7 +1422,7 @@ def test_create_dataframe_from_localcolumns_boolean_values_use_nullable_boolean(
             {
                 "name": "Signal",
                 "values": np.array([True, False, True]),
-                "flags": [0, 1, 0],
+                "flags": [1, 0, 1],
             }
         ]
     )
@@ -1379,7 +1437,7 @@ def test_create_dataframe_from_localcolumns_multiple_columns_independent_masking
     """Each local column's mask is computed independently; unaffected columns are untouched."""
     localcolumn_df = pd.DataFrame(
         [
-            {"name": "Time", "values": [0, 1, 2, 3], "flags": [0, 0, 0, 0]},
+            {"name": "Time", "values": [0, 1, 2, 3], "flags": [15, 15, 15, 15]},
             {"name": "Signal", "values": [10, 20, 30, 40], "flags": [0, 1, 0, 8]},
         ]
     )
@@ -1389,7 +1447,7 @@ def test_create_dataframe_from_localcolumns_multiple_columns_independent_masking
     assert str(rv["Time"].dtype) == "int64"
     assert rv["Time"].tolist() == [0, 1, 2, 3]
     assert str(rv["Signal"].dtype) == "Int64"
-    assert rv["Signal"].tolist() == [10, pd.NA, 30, pd.NA]
+    assert rv["Signal"].tolist() == [pd.NA, 20, pd.NA, 40]
 
 
 def test_create_dataframe_from_localcolumns_constant_flags_shorter_than_values_are_broadcast():
@@ -1398,7 +1456,7 @@ def test_create_dataframe_from_localcolumns_constant_flags_shorter_than_values_a
     returned flag sample is identical, that single value must apply to every row."""
     localcolumn_df = pd.DataFrame(
         [
-            {"name": "Time", "values": [0, 1, 2, 3], "flags": [15, 15]},
+            {"name": "Time", "values": [0, 1, 2, 3], "flags": [0, 0]},
         ]
     )
 
@@ -1409,10 +1467,10 @@ def test_create_dataframe_from_localcolumns_constant_flags_shorter_than_values_a
 
 
 def test_create_dataframe_from_localcolumns_constant_valid_flags_shorter_than_values_no_masking():
-    """A short constant 'flags' sample that does not match the bitmask leaves values untouched."""
+    """A short constant 'flags' sample matching the bitmask leaves values untouched."""
     localcolumn_df = pd.DataFrame(
         [
-            {"name": "Time", "values": [0, 1, 2, 3], "flags": [0, 0]},
+            {"name": "Time", "values": [0, 1, 2, 3], "flags": [15, 15]},
         ]
     )
 
@@ -1432,3 +1490,6 @@ def test_create_dataframe_from_localcolumns_non_constant_length_mismatch_raises(
 
     with pytest.raises(ValueError, match="cannot be aligned"):
         BulkReader._create_dataframe_from_localcolumns(True, localcolumn_df)
+
+    rv = BulkReader._create_dataframe_from_localcolumns(0, localcolumn_df)
+    assert rv["Time"].tolist() == [0, 1, 2, 3]

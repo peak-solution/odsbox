@@ -18,7 +18,7 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md) in all interact
 
 3. **Set Up the Development Environment**:
    - We recommend using a dev container for a consistent development environment. If using VS Code, reopen the project in a dev container via "Dev Containers: Reopen in Container" from the command palette. The dev container installs all dependencies automatically via `uv sync --all-groups`.
-   - If not using a dev container, ensure you have Python 3.10.12 or higher and [uv](https://docs.astral.sh/uv/) installed.
+   - If not using a dev container, ensure you have Python 3.11 or higher and [uv](https://docs.astral.sh/uv/) installed.
    - Install all dependencies (including dev tools):
      ```bash
      uv sync --all-groups
@@ -59,7 +59,7 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md) in all interact
 
 ## Development Setup Details
 
-- **Python Version**: >= 3.10.12
+- **Python Version**: >= 3.11
 - **Package Manager**: [uv](https://docs.astral.sh/uv/)
 - **Dependencies**: protobuf, requests, pandas (core); grpcio (for exd-data); pip-system-certs, requests-oauthlib (for oidc)
 - **Dev Tools**: ruff, mypy, pytest, pytest-cov, python-semantic-release, pip-audit

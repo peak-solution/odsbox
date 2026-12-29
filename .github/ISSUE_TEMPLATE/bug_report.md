@@ -25,7 +25,7 @@ If applicable, add screenshots to help explain your problem.
 
 **Desktop (please complete the following information):**
  - OS: [e.g. Linux, Windows]
- - Python [e.g. 3.10, 3.12]
+ - Python [e.g. 3.11, 3.12]
  - Version [e.g. 22]
 
 **Additional context**
