@@ -25,7 +25,7 @@ It enables intuitive access to ASAM ODS measurement servers using:
 
 - **Line length**: 120 characters
 - **Ruff rules**: `E, W, F, I, UP, B` (errors, warnings, pyflakes, isort, pyupgrade, bugbear)
-- **Python minimum**: 3.10 — every source module **must** start with `from __future__ import annotations`
+- **Python minimum**: 3.11 — every source module **must** start with `from __future__ import annotations`
 - **Type annotations**: Strict mypy; annotate all function parameters and return types
 - **Docstrings**: Google-style
 
@@ -37,7 +37,7 @@ from __future__ import annotations  # Required in all modules
 from typing import Any  # Use for proto message interactions
 
 
-# Use built-in generics (Python 3.10+ with __future__):
+# Use built-in generics (Python 3.11+ with __future__):
 def foo(items: list[str]) -> dict[str, Any]: ...
 
 
@@ -142,6 +142,6 @@ con_i = ConIFactory.oidc("https://server/api", client_id="...")
 The CI pipeline (`.github/workflows/CI.yml`) runs 4 jobs:
 
 1. **lint** — `ruff check`, `ruff format --check`, `mypy src/` (Python 3.13)
-2. **test** — `pytest tests/` matrix: Python 3.10 + 3.13 × pandas 2.x + 3.x
+2. **test** — `pytest tests/` matrix: Python 3.11, 3.13, 3.14, and 3.15 × pandas 2.x and 3.x (except Python 3.15 with pandas 2.x)
 3. **audit** — `pip-audit` dependency vulnerability scan
 4. **release** — semantic-release version bump + `uv build` + `uv publish` to PyPI (main branch only)

@@ -18,20 +18,22 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Typing :: Typed",
 ]
-requires-python = ">=3.10.12"
+requires-python = ">=3.11"
 dependencies = [
+    "certifi>=2026.10.18",
     "protobuf>=5.27.0,<8.0.0",
     "requests>=2.30.0,<3.0.0",
-    "pandas>=2.2.0,<4.0.0",
+    "pandas>=2.2.0,<4.0.0; python_version < '3.15'",
+    "pandas>=3.0.6,<4.0.0; python_version >= '3.15'",
 ]
 
 [project.optional-dependencies]
@@ -48,6 +50,7 @@ Changelog = "https://github.com/peak-solution/odsbox/releases"
 [dependency-groups]
 dev = [
     "mypy>=1.20.0",
+    "numpy<2.5; python_version < '3.15'",
     "pandas-stubs>=2.2.0",
     "pip-audit>=2.9.0",
     "pre-commit>=4.6.0",
@@ -101,7 +104,7 @@ select = ["E", "W", "F", "I", "UP", "B"]
 ignore = ["B905"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 ignore_missing_imports = true
 exclude = [".*_pb2.*\\.py$"]
