@@ -33,7 +33,7 @@ repos:
       - id: mypy
         args: [src/]
         pass_filenames: false
-        additional_dependencies: [types-requests, pandas-stubs==3.0.0.260204]
+        additional_dependencies: [types-requests, pandas-stubs==3.0.0.260204, numpy<2.5]
 
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.1

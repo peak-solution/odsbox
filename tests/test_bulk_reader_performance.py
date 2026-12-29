@@ -70,7 +70,7 @@ def test_create_dataframe_from_localcolumns_10k_columns(with_flags: bool, deepco
     localcolumn_df.attrs["unit_names"] = {f"col_{i:05d}": "unit" for i in range(num_columns)}
 
     start_time = time.perf_counter()
-    result_df = BulkReader._create_dataframe_from_localcolumns(None, localcolumn_df)
+    result_df = BulkReader._create_dataframe_from_localcolumns(True, localcolumn_df)
     elapsed_time = time.perf_counter() - start_time
 
     # Verify shape
@@ -87,9 +87,9 @@ def test_create_dataframe_from_localcolumns_10k_columns(with_flags: bool, deepco
         actual_series = result_df[col_name]
 
         if with_flags:
-            # With flags, every 3rd value is NA
+            # With flags, every 3rd value is valid
             for row_idx in range(rows_per_column):
-                if row_idx % 3 == 0:
+                if row_idx % 3 != 0:
                     assert pd.isna(actual_series.iloc[row_idx]), f"Row {row_idx} of {col_name} should be NA"
                 else:
                     expected_val = expected_values[row_idx]
@@ -137,7 +137,7 @@ def test_create_dataframe_from_localcolumns_equivalence_with_flags() -> None:
     """Verify results match expected output for flags case."""
     localcolumn_df = create_large_localcolumn_df(50, 10, with_flags=True)
 
-    # Call the method with valid_flag=15 (default)
+    # Call the method with use_flags=15 (default)
     result = BulkReader._create_dataframe_from_localcolumns(15, localcolumn_df)
 
     # Verify shape
@@ -148,15 +148,27 @@ def test_create_dataframe_from_localcolumns_equivalence_with_flags() -> None:
         col_name = f"col_{col_idx:05d}"
         assert col_name in result.columns
 
-    # Verify flagged values are NA
+    # Verify both valid and invalid values
     for col_idx in range(50):
         col_name = f"col_{col_idx:05d}"
         values = result[col_name]
         for row_idx in range(10):
-            # Flags pattern: 1 if j % 3 == 0, else 0
-            if row_idx % 3 == 0:
-                # Flag is 1, and 1 & 15 != 0, so should be NA
+            if row_idx % 3 != 0:
                 assert pd.isna(values.iloc[row_idx]), f"Row {row_idx} of {col_name} should be NA due to flags"
+            else:
+                assert values.iloc[row_idx] == row_idx
+
+
+def test_create_dataframe_from_localcolumns_large_flag_array() -> None:
+    flags = np.tile(np.array([0, 1, 15, 16]), 50000)
+    values = np.arange(len(flags))
+    localcolumn_df = pd.DataFrame([{"name": "Signal", "values": values, "flags": flags}])
+
+    result = BulkReader._create_dataframe_from_localcolumns(True, localcolumn_df)["Signal"]
+
+    expected_missing = (flags == 0) | (flags == 16)
+    np.testing.assert_array_equal(result.isna().to_numpy(), expected_missing)
+    np.testing.assert_array_equal(result[~expected_missing].to_numpy(dtype=int), values[~expected_missing])
 
 
 def test_create_dataframe_from_localcolumns_duplicate_names() -> None:

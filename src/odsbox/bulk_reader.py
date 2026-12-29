@@ -19,6 +19,14 @@ if TYPE_CHECKING:
     from .con_i import ConI
 
 
+def _reject_legacy_valid_flag(valid_flag: int | bool | None) -> None:
+    if valid_flag is not None:
+        raise TypeError(
+            "valid_flag is no longer supported because its validity semantics were inverted; "
+            "use use_flags for the corrected behavior."
+        )
+
+
 class SeqRepEnum(IntEnum):
     """
     Enumeration for local column sequence representation types.
@@ -63,11 +71,9 @@ class BulkReader:
     Remark: If the provided methods do not work for a client the source code can be used
     to create customer specific code to retrieve bulk data.
 
-    Remark: ``query()``, ``data_read()`` and ``valuematrix_read()`` support quality filtering
-    via ``load_flags``/``valid_flag``. When enabled, values whose ASAM ODS local column
-    ``flags`` bit-wise match the (default or given) bitmask are replaced by a missing value
-    (``pd.NA``, or ``NaN`` for floating point columns) instead of being dropped, so the
-    returned DataFrame keeps its original shape and column dtypes stay stable.
+    Remark: ``query()`` can load raw flags, while ``data_read()`` and ``valuematrix_read()``
+    can filter values using ``use_flags``. Values whose flags have no bits in common with a
+    nonzero mask are replaced by a missing value rather than being dropped.
     """
 
     _log: logging.Logger = logging.getLogger(__name__)
@@ -394,6 +400,7 @@ class BulkReader:
         *,
         raise_on_partial_result: bool = False,
         valid_flag: int | bool | None = None,
+        use_flags: int | bool | None = None,
     ) -> pd.DataFrame:
         """
         Loads an ASAM ODS SubMatrix and returns it as a pandas DataFrame. The method uses the HTTP API method
@@ -423,11 +430,12 @@ class BulkReader:
                 :class:`~odsbox.datamatrices_to_pandas.PartialResultError` when the server
                 returns a partial result instead of returning a truncated DataFrame.
                 Defaults to False to preserve existing behavior.
-            valid_flag: Integer bitmask used for quality filtering. Values whose flags
-                bitwise-AND with the effective bitmask are replaced with a missing value
-                (``pd.NA``, or ``NaN`` for floating point columns) while keeping the
-                column's original dtype stable. ``True``, ``False`` also map
-                to the default bitmask 15 and are there for simplicity.
+            valid_flag: Legacy parameter. Non-None values raise TypeError; use
+                ``use_flags`` for the corrected validity semantics.
+            use_flags: Quality-filter bitmask. For a nonzero mask, values whose flags
+                have no matching bits are replaced with a missing value (``pd.NA``,
+                or ``NaN`` for floating point columns). ``True`` uses mask 15;
+                ``False``, ``None``, and integer 0 disable filtering and flag loading.
 
         Returns:
             The Pandas DataFrame contains one column per local column, named after the local
@@ -437,11 +445,13 @@ class BulkReader:
             the server (see :func:`~odsbox.datamatrices_to_pandas.to_pandas`).
 
         Raises:
+            TypeError: If ``valid_flag`` is not None.
             requests.HTTPError: If access fails.
             odsbox.datamatrices_to_pandas.PartialResultError: If ``raise_on_partial_result``
                 is True and the server could not return all matching data in this response.
         """
 
+        _reject_legacy_valid_flag(valid_flag)
         conditions = {"submatrix": submatrix_iid}
         BulkReader.add_column_filters(conditions, column_patterns, column_patterns_case_insensitive)
 
@@ -451,11 +461,11 @@ class BulkReader:
             values_start=values_start,
             values_limit=values_limit,
             raise_on_partial_result=raise_on_partial_result,
-            load_flags=valid_flag is not None,
+            load_flags=bool(use_flags),
         )
 
         # Create DataFrame from column data
-        rv: pd.DataFrame = self._create_dataframe_from_localcolumns(valid_flag, localcolumn_df)
+        rv: pd.DataFrame = self._create_dataframe_from_localcolumns(use_flags, localcolumn_df)
         rv.attrs["unit_names"] = localcolumn_df.attrs.get("unit_names", {})
         rv.attrs["partial_result"] = bool(localcolumn_df.attrs.get("partial_result", False))
 
@@ -469,11 +479,9 @@ class BulkReader:
         return rv
 
     @staticmethod
-    def _create_dataframe_from_localcolumns(
-        valid_flag: int | bool | None, localcolumn_df: pd.DataFrame
-    ) -> pd.DataFrame:
-        if "flags" in localcolumn_df.columns:
-            valid_flag_value: int = 15 if isinstance(valid_flag, bool) or valid_flag is None else valid_flag
+    def _create_dataframe_from_localcolumns(use_flags: int | bool | None, localcolumn_df: pd.DataFrame) -> pd.DataFrame:
+        if "flags" in localcolumn_df.columns and use_flags:
+            mask_value: int = 15 if use_flags is True else use_flags
             columns_data: dict[str, Any] = {}
             names = localcolumn_df["name"].tolist()
             values_list = localcolumn_df["values"].tolist()
@@ -494,7 +502,7 @@ class BulkReader:
                                 f"{len(values)} for column '{name}' and cannot be aligned."
                             )
                         flags_array = np.full(len(values), unique_flags[0])
-                    invalid_mask = (flags_array & valid_flag_value) != 0
+                    invalid_mask = (flags_array & mask_value) == 0
                     if invalid_mask.any():
                         values = ensure_nullable_dtype(pd.Series(values))
                         values.loc[invalid_mask] = pd.NA
@@ -514,6 +522,7 @@ class BulkReader:
         *,
         raise_on_partial_result: bool = False,
         valid_flag: int | bool | None = None,
+        use_flags: int | bool | None = None,
     ) -> pd.DataFrame:
         """
         Loads an ASAM ODS SubMatrix and returns it as a pandas DataFrame.
@@ -540,11 +549,12 @@ class BulkReader:
                 :class:`~odsbox.datamatrices_to_pandas.PartialResultError` when the server
                 returns a partial result instead of returning a truncated DataFrame.
                 Defaults to False to preserve existing behavior.
-            valid_flag: Integer bitmask used for quality filtering. Values whose flags
-                bitwise-AND with the effective bitmask are replaced with a missing value
-                (``pd.NA``, or ``NaN`` for floating point columns) while keeping the
-                column's original dtype stable. ``True``, ``False`` also map
-                to the default bitmask 15 and are there for simplicity.
+            valid_flag: Legacy parameter. Non-None values raise TypeError; use
+                ``use_flags`` for the corrected validity semantics.
+            use_flags: Quality-filter bitmask. For a nonzero mask, values whose flags
+                have no matching bits are replaced with a missing value (``pd.NA``,
+                or ``NaN`` for floating point columns). ``True`` uses mask 15;
+                ``False``, ``None``, and integer 0 disable filtering and flag loading.
 
         Returns:
             The Pandas DataFrame contains one column per local column, named after the local
@@ -554,15 +564,17 @@ class BulkReader:
             the server (see :func:`~odsbox.datamatrices_to_pandas.to_pandas`).
 
         Raises:
+            TypeError: If ``valid_flag`` is not None.
             requests.HTTPError: If access fails.
             odsbox.datamatrices_to_pandas.PartialResultError: If ``raise_on_partial_result``
                 is True and the server could not return all matching data in this response.
         """
+        _reject_legacy_valid_flag(valid_flag)
         sm_e = self.__con_i.mc.entity_by_base_name("AoSubmatrix")
         lc_e = self.__con_i.mc.entity_by_base_name("AoLocalColumn")
         name_patterns = column_patterns or ["*"]
         attribute_base_names = ["name", "values"]
-        if valid_flag is not None and self.__con_i.mc.attribute_no_throw("AoLocalColumn", "flags") is not None:
+        if use_flags and self.__con_i.mc.attribute_no_throw("AoLocalColumn", "flags") is not None:
             attribute_base_names.append("flags")
 
         attributes = [
@@ -590,7 +602,7 @@ class BulkReader:
         del raw_dms  # free memory
         partial_result = bool(df.attrs.get("partial_result", False))
         df.columns = pd.Index(attribute_base_names)
-        rv = self._create_dataframe_from_localcolumns(valid_flag, df)
+        rv = self._create_dataframe_from_localcolumns(use_flags, df)
         self._attach_unit_attr(rv, df["name"], unit_names)
         rv.attrs["partial_result"] = partial_result
         return rv

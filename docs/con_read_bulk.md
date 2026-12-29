@@ -71,31 +71,31 @@ patterns (`*`/`?` wildcards supported) into the equivalent JAQuel `$in`/`$like`
 condition — used internally by `data_read()`/`valuematrix_read()`, and
 available for `query()` callers that build their own conditions.
 
-## Quality filtering with `valid_flag` / `load_flags`
+## Quality filtering with `use_flags` / `load_flags`
 
 ASAM ODS local columns can carry a `flags` attribute (one integer bitmask per
-value) describing the quality of each value. `data_read()`, `valuematrix_read()`
-and `query()` can use it to filter out invalid values instead of returning
+value) describing the quality of each value. `data_read()` and
+`valuematrix_read()` can use it to filter out invalid values instead of returning
 them as-is:
 
 ```python
-# Replace values flagged as invalid (any of bits 0-3 set) with a missing value.
-df = con_i.bulk.data_read(submatrix_id, ["Time", "Coolant"], valid_flag=True)
+# Replace values with none of bits 0-3 set with a missing value.
+df = con_i.bulk.data_read(submatrix_id, ["Time", "Coolant"], use_flags=True)
 
 # Use a custom bitmask instead of the default (15).
-df = con_i.bulk.data_read(submatrix_id, ["Time", "Coolant"], valid_flag=0b0001)
+df = con_i.bulk.data_read(submatrix_id, ["Time", "Coolant"], use_flags=0b0001)
 ```
 
-* `valid_flag=None` (default): flags are not requested at all, values are
-  returned unmodified — this preserves the pre-existing behavior when the
-  parameter is not used.
-* `valid_flag=True` / `valid_flag=False`: both request flags and filter using
-  the default bitmask `15` (`0b1111`). They exist as convenient aliases and
-  behave identically — `False` does **not** mean "disable filtering".
-* `valid_flag=<int>`: filter using that specific bitmask instead of the
-  default.
+* `use_flags=None` (default), `use_flags=False`, or `use_flags=0`:
+  flags are not requested and values are returned unmodified.
+* `use_flags=True`: request flags and filter using the default bitmask
+  `15` (`0b1111`).
+* `use_flags=<int>`: for nonzero integers, filter using that specific bitmask
+  instead of the default.
 
-A value is considered invalid when `flags & valid_flag_bitmask != 0`.
+For a nonzero mask, a value is valid when `flags & effective_mask != 0`;
+otherwise it is invalid. With the default mask, `0x1` and `0xF` are valid,
+while `0x0` and `0x10` are invalid.
 Filtered-out values become a missing value — `pandas.NA` for integer/boolean
 columns (the column is upcast to the matching pandas nullable dtype, e.g.
 `Int64`/`boolean`, so the dtype stays stable instead of silently becoming
@@ -110,6 +110,18 @@ which only controls whether the `flags` attribute is requested — the
 resulting DataFrame carries a raw `flags` column per local column and no
 filtering is applied automatically, since `query()` returns one row per local
 column (metadata + values) rather than one column per local column.
+
+### Migrating from `valid_flag`
+
+Non-`None` values of the legacy `valid_flag` parameter now raise `TypeError`
+because its previous filtering logic inverted validity. This includes `False`
+and integer `0`. Replace the parameter with `use_flags` after checking the
+desired mask, for example `use_flags=0xF`. Explicit `valid_flag=None`
+remains supported.
+
+Use an ODSBox version that provides `use_flags` in your dependency
+requirements. Older versions do not recognize this keyword, so explicitly
+passing it fails rather than silently using the old filtering behavior.
 
 ## Chunk loading and result metadata
 
